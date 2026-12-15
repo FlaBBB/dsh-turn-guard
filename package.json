@@ -1,0 +1,43 @@
+{
+  "name": "dsh-turn-guard",
+  "version": "0.1.0",
+  "description": "Completion discipline for DeepSeek Harness: a delivery contract, a todo-completion turn gate, and steering that joins the plan instead of replacing it.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FlaBBB/dsh-dotfiles.git",
+    "directory": "plugins/turn-guard"
+  },
+  "homepage": "https://github.com/FlaBBB/dsh-dotfiles/tree/main/plugins/turn-guard#readme",
+  "bugs": {
+    "url": "https://github.com/FlaBBB/dsh-dotfiles/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "deepseek-harness",
+    "harness",
+    "agent",
+    "todo",
+    "steering"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
