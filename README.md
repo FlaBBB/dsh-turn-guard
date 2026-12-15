@@ -62,10 +62,21 @@ marker-guarded block to `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
         remindersMax: 3
 ```
 
+It also declares `"dsh-turn-guard": "link:<this checkout>"` in the profile's `package.json`. That is not
+decoration: the desktop application's patch-entry preflight refuses an inserted row whose package is not a
+**declared dependency** of the profile, failing the whole boot with
+
+```text
+PATCH_LAYER_ENTRY_UNRESOLVED: {"entries":[{"declared":false,"id":"turn-guard","name":"dsh-turn-guard"}]}
+```
+
+A symlink in `node_modules` alone is enough for the CLI surfaces and not for the app. `uninstall.sh` removes
+both the declaration and the link.
+
 A template profile ships `[]` as its whole patch document, so the script drops that empty array before
 appending — a list appended after `[]` is a second YAML document, which the loader rejects with *"end of the
 stream or a document separator is expected"*. It then validates the result and prints what it did.
-`./uninstall.sh --profile desktop` reverses both steps. Restart dsh to load the plugin.
+`./uninstall.sh --profile desktop` reverses every step. Restart dsh to load the plugin.
 
 Using the whole setup rather than this plugin alone?
 [dsh-dotfiles](https://github.com/FlaBBB/dsh-dotfiles) installs this plugin together with the profile

@@ -54,6 +54,26 @@ fi
 act ln -sfn "$ROOT" "$MODULES/$NAME"
 printf 'link   %s -> %s\n' "$MODULES/$NAME" "$ROOT"
 
+# The desktop application's patch-entry preflight refuses an inserted row whose
+# package is not a dependency of the profile — PATCH_LAYER_ENTRY_UNRESOLVED with
+# "declared": false. A node_modules symlink alone is not enough.
+MANIFEST="$PROFILE_DIR/package.json"
+if [ -f "$MANIFEST" ]; then
+  if command -v jq >/dev/null 2>&1; then
+    act cp -a "$MANIFEST" "$MANIFEST.bak-$(date +%Y%m%d-%H%M%S)"
+    if [ "$DRY_RUN" = 1 ]; then
+      printf 'would  declare %s in %s\n' "$NAME" "$MANIFEST"
+    else
+      jq --arg name "$NAME" --arg spec "link:$ROOT" \
+        '.dependencies = ((.dependencies // {}) + {($name): $spec})' "$MANIFEST" > "$MANIFEST.tmp"
+      mv "$MANIFEST.tmp" "$MANIFEST"
+      printf 'declare %s -> link:%s\n' "$NAME" "$ROOT"
+    fi
+  else
+    printf 'skip   declare %s (jq missing; add "link:%s" to %s dependencies)\n' "$NAME" "$ROOT" "$MANIFEST"
+  fi
+fi
+
 if [ -f "$PATCH" ] && grep -q '^# >>> dsh-turn-guard' "$PATCH"; then
   printf 'patch  %s (row already present)\n' "$PATCH"
 else

@@ -52,6 +52,20 @@ else
   printf 'unpatch %s (no block)\n' "$PATCH"
 fi
 
+# Drop the dependency declaration the installer added, so pnpm and the
+# application's patch-entry preflight stop seeing a package that is gone.
+MANIFEST="$PROFILE_DIR/package.json"
+if [ -f "$MANIFEST" ] && command -v jq >/dev/null 2>&1; then
+  if [ "$DRY_RUN" = 1 ]; then
+    printf 'would  undeclare %s in %s\n' "$NAME" "$MANIFEST"
+  else
+    jq --arg name "$NAME" '.dependencies |= (if type == "object" then del(.[$name]) else . end)' \
+      "$MANIFEST" > "$MANIFEST.tmp"
+    mv "$MANIFEST.tmp" "$MANIFEST"
+    printf 'undeclare %s\n' "$NAME"
+  fi
+fi
+
 for link in "$PROFILE_DIR/node_modules/$NAME" "$DSH_HOME/profiles/node_modules/$NAME"; do
   if [ -L "$link" ]; then
     act rm -f "$link"
