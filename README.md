@@ -113,6 +113,7 @@ And the contract is in the request:
 | `reminders` | `true` | Hold an ending turn open while the plan has open rows. |
 | `remindersMax` | `3` | Reminders per distinct plan state before the gate lets the turn end. |
 | `respectQuestions` | `true` | Stay silent when the assistant's last line is addressed to the user. |
+| `respectJobs` | `true` | Stay silent while a background job owned by the session runs: `dsh-tool-jobs` defaults to `completionDelivery: 'wakeup'`, so the settled job re-engages the agent by itself. |
 | `steerTodos` | `true` | Append a human steer to the existing plan. |
 | `stepBudget` | `0` | Hard step limit per turn; `0` disables. |
 | `stepWrapUpAt` | `0` | Step that receives the wrap-up notice; `0` disables. Must stay below `stepBudget`. |
@@ -134,6 +135,10 @@ something else.
 4. One reminder per distinct plan state. If the model stops again with an unchanged plan, the gate stays silent
    rather than nagging; a change (a row completed, a row added) buys the next reminder. `remindersMax` caps the
    total.
+5. `respectJobs` mirrors oh-my-pi's `hasPendingAsyncWake()`: while a job owned by the session is `running` or
+   `stopping`, its completion will wake the loop anyway, so the reminder would be noise on top of a wake that
+   is already coming. The registry is read through `ctx.get('jobs')` — no `inject` declaration, so a
+   composition without job support is unaffected.
 
 ## Limits, stated plainly
 

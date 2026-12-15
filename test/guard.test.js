@@ -134,6 +134,49 @@ test('a question to the user suppresses the reminder', async () => {
   assert.equal(agent.steered.length, 0)
 })
 
+test('a running background job suppresses the reminder, because its wake is coming', async () => {
+  const views = [{ status: 'running', id: 'job-1' }]
+  const world = createWorld({}, { jobs: { list: () => views } })
+  const session = world.createSession()
+  const agent = world.createAgent(session)
+  planWithOpenWork(session)
+
+  await world.emit('agent/turn-stopping', { agent, turn: 1, signal: liveSignal() })
+  assert.equal(agent.steered.length, 0)
+
+  // The same plan, once the job settles, earns its reminder again.
+  views[0].status = 'completed'
+  await world.emit('agent/turn-stopping', { agent, turn: 1, signal: liveSignal() })
+  assert.equal(agent.steered.length, 1)
+})
+
+test('stop-pending jobs also hold the gate quiet', async () => {
+  const world = createWorld({}, { jobs: { list: () => [{ status: 'stopping' }] } })
+  const session = world.createSession()
+  const agent = world.createAgent(session)
+  planWithOpenWork(session)
+
+  await world.emit('agent/turn-stopping', { agent, turn: 1, signal: liveSignal() })
+  assert.equal(agent.steered.length, 0)
+})
+
+test('respectJobs can be turned off, and a missing registry stays quiet-free', async () => {
+  const off = createWorld({ respectJobs: false }, { jobs: { list: () => [{ status: 'running' }] } })
+  const offSession = off.createSession()
+  const offAgent = off.createAgent(offSession)
+  planWithOpenWork(offSession)
+  await off.emit('agent/turn-stopping', { agent: offAgent, turn: 1, signal: liveSignal() })
+  assert.equal(offAgent.steered.length, 1)
+
+  // No jobs service at all: the gate behaves as before.
+  const bare = createWorld({})
+  const bareSession = bare.createSession()
+  const bareAgent = bare.createAgent(bareSession)
+  planWithOpenWork(bareSession)
+  await bare.emit('agent/turn-stopping', { agent: bareAgent, turn: 1, signal: liveSignal() })
+  assert.equal(bareAgent.steered.length, 1)
+})
+
 test('an ASCII foreign-language question is not detected, so the gate fires', async () => {
   // Documented gap, and the safe failure direction: a redundant reminder is
   // capped, while a missed one lets the premature stop through.

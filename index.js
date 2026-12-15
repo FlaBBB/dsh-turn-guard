@@ -53,6 +53,7 @@ export const DEFAULTS = Object.freeze({
   reminders: true,
   remindersMax: 3,
   respectQuestions: true,
+  respectJobs: true,
   steerTodos: true,
   stepBudget: 0,
   stepWrapUpAt: 0,
@@ -68,6 +69,13 @@ export const Config = z.object({
   remindersMax: z.natural().min(1).default(3),
   /** Stay silent when the assistant's last line is addressed to the user. */
   respectQuestions: z.boolean().default(true),
+  /**
+   * Stay silent while a background job owned by the session is running.
+   * A settled job re-engages the agent by itself — `dsh-tool-jobs` defaults to
+   * `completionDelivery: 'wakeup'` and calls `followup`/`inject` on the owner —
+   * so a reminder now is noise on top of a wake that is already coming.
+   */
+  respectJobs: z.boolean().default(true),
   /** Append a human steer to the existing plan instead of letting it replace the turn. */
   steerTodos: z.boolean().default(true),
   /** Hard step limit per turn; `0` disables (the stock composition has no budget). */
@@ -75,6 +83,30 @@ export const Config = z.object({
   /** Step that receives the wrap-up notice; `0` disables. Must stay below `stepBudget`. */
   stepWrapUpAt: z.natural().default(0),
 })
+
+/**
+ * Whether a background job owned by this session is still running.
+ *
+ * Optional by design: `jobs` is read through `ctx.get`, which resolves a
+ * service without declaring it in `inject`, so a composition without the job
+ * registry is unaffected. Any failure reads as "no job", because the cost of a
+ * redundant reminder is lower than the cost of never reminding.
+ *
+ * @param ctx - plugin context.
+ * @param session - the agent's session.
+ * @returns true when a job of this session is `running` or `stopping`.
+ */
+function hasPendingJob(ctx, session) {
+  try {
+    const jobs = typeof ctx.get === 'function' ? ctx.get('jobs') : undefined
+    if (jobs === undefined || typeof jobs.list !== 'function') return false
+    const views = jobs.list(session?.id)
+    if (!Array.isArray(views)) return false
+    return views.some(view => view?.status === 'running' || view?.status === 'stopping')
+  } catch {
+    return false
+  }
+}
 
 /**
  * Join a message's text blocks.
@@ -196,6 +228,9 @@ export function apply(ctx, config = {}) {
           return
         }
         if (settings.respectQuestions && isAwaitingUserAnswer(plan.lastAssistantText)) return
+        // Same guard as oh-my-pi's `hasPendingAsyncWake`: a job that will wake
+        // the loop makes this reminder redundant.
+        if (settings.respectJobs && hasPendingJob(ctx, session)) return
 
         const gate = gates.get(session) ?? { attempts: 0, signature: '' }
         gates.set(session, gate)

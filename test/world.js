@@ -10,9 +10,10 @@ import { apply } from '../index.js'
 
 /**
  * @param {object} [config] - plugin configuration.
+ * @param {object} [services] - optional services resolvable through `ctx.get`.
  * @returns a small world: registrations, an emitter, and message factories.
  */
-export function createWorld(config) {
+export function createWorld(config, services = {}) {
   /** @type {Map<string, Function[]>} */
   const listeners = new Map()
   const sections = []
@@ -37,6 +38,11 @@ export function createWorld(config) {
         sections.push(section)
         return () => {}
       },
+    },
+    // Cordis resolves a service without an `inject` declaration through this
+    // accessor; an absent service reads as undefined, as it does in production.
+    get(name) {
+      return services[name]
     },
   }
 
