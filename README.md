@@ -114,6 +114,7 @@ And the contract is in the request:
 | `remindersMax` | `3` | Reminders per distinct plan state before the gate lets the turn end. |
 | `respectQuestions` | `true` | Stay silent when the assistant's last line is addressed to the user. |
 | `respectJobs` | `true` | Stay silent while a background job owned by the session runs: `dsh-tool-jobs` defaults to `completionDelivery: 'wakeup'`, so the settled job re-engages the agent by itself. |
+| `respectPlanMode` | `true` | Stay silent while plan mode is in force. Plan mode produces a plan for review and ends the turn by design, so a completion reminder there would demand execution the mode forbids. Folded from `plan/mode`, which is how `dsh-plan-mode` logs it. |
 | `stepBudget` | `0` | Hard step limit per turn; `0` disables. |
 | `stepWrapUpAt` | `0` | Step that receives the wrap-up notice; `0` disables. Must stay below `stepBudget`. |
 
@@ -152,7 +153,11 @@ still speak after it.
 4. One reminder per distinct plan state. If the model stops again with an unchanged plan, the gate stays silent
    rather than nagging; a change (a row completed, a row added) buys the next reminder. `remindersMax` caps the
    total.
-5. `respectJobs` mirrors oh-my-pi's `hasPendingAsyncWake()`: while a job owned by the session is `running` or
+5. `respectPlanMode` mirrors oh-my-pi's `checkCompletion` early return on `planModeEnabled()`: the plan is
+   being written for review, not executed, so "you stopped with open todos" is the wrong contract while the mode
+   is on. The flag is folded from `plan/mode` session events, so a resume restores it without depending on
+   `dsh-plan-mode` being composed.
+6. `respectJobs` mirrors oh-my-pi's `hasPendingAsyncWake()`: while a job owned by the session is `running` or
    `stopping`, its completion will wake the loop anyway, so the reminder would be noise on top of a wake that
    is already coming. The registry is read through `ctx.get('jobs')` — no `inject` declaration, so a
    composition without job support is unaffected.

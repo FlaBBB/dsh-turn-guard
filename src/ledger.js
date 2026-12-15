@@ -35,6 +35,9 @@ export class TodoLedger {
   /** Last committed assistant text, for the awaiting-answer check. */
   #lastAssistantText = ''
 
+  /** Plan mode as folded from the log; inactive until the log says otherwise. */
+  #planModeActive = false
+
   /**
    * Replace the plan with one `todo/write` snapshot.
    * @param todos - `event.data.todos` as the tool appended it.
@@ -69,9 +72,21 @@ export class TodoLedger {
     return this.#lastAssistantText
   }
 
-  /** Number of rows in the plan, complete or not. */
-  get size() {
-    return this.#todos.length
+  /**
+   * Whether plan mode is in force, folded from `plan/mode`.
+   *
+   * `dsh-plan-mode` logs the state as a whole-value replace, and its projection
+   * restores it on resume and fork; folding the same event gives the gate the
+   * same answer without depending on that package being composed.
+   * @param active - `event.data.active`, or anything that is not a boolean.
+   */
+  notePlanMode(active) {
+    if (typeof active === 'boolean') this.#planModeActive = active
+  }
+
+  /** Whether plan mode is in force. */
+  get planModeActive() {
+    return this.#planModeActive
   }
 
   /** Rows that are not `completed`. */
@@ -79,7 +94,7 @@ export class TodoLedger {
     return this.#todos.filter(todo => todo.status !== 'completed')
   }
 
-  /** Detached copy of the whole plan, ready for a `todo/write` append. */
+  /** Detached copy of the whole plan, as the model last wrote it. */
   snapshot() {
     return this.#todos.map(todo => ({ ...todo }))
   }

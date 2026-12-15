@@ -52,6 +52,7 @@ export const DEFAULTS = Object.freeze({
   remindersMax: 3,
   respectQuestions: true,
   respectJobs: true,
+  respectPlanMode: true,
   stepBudget: 0,
   stepWrapUpAt: 0,
 })
@@ -73,6 +74,12 @@ export const Config = z.object({
    * so a reminder now is noise on top of a wake that is already coming.
    */
   respectJobs: z.boolean().default(true),
+  /**
+   * Stay silent while plan mode is in force. Plan mode produces a plan for
+   * review and ends the turn by design, so a completion reminder there would
+   * demand execution the mode forbids.
+   */
+  respectPlanMode: z.boolean().default(true),
   /** Hard step limit per turn; `0` disables (the stock composition has no budget). */
   stepBudget: z.natural().default(0),
   /** Step that receives the wrap-up notice; `0` disables. Must stay below `stepBudget`. */
@@ -172,6 +179,12 @@ export function apply(ctx, config = {}) {
           // itself survives, because unfinished work does not become finished.
           if (event.data?.source?.kind === 'user') gates.delete(session)
           break
+        case 'plan/mode':
+          // Plan mode is refining a plan for review, not executing it: the same
+          // reason oh-my-pi's `checkCompletion` returns early when
+          // `planModeEnabled()`. Folded from the log, so a resume restores it.
+          ledgerFor(session).notePlanMode(event.data?.active)
+          break
         default:
           break
       }
@@ -197,6 +210,7 @@ export function apply(ctx, config = {}) {
           gates.delete(session)
           return
         }
+        if (settings.respectPlanMode && plan.planModeActive) return
         if (settings.respectQuestions && isAwaitingUserAnswer(plan.lastAssistantText)) return
         // Same guard as oh-my-pi's `hasPendingAsyncWake`: a job that will wake
         // the loop makes this reminder redundant.

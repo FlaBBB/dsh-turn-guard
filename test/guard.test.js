@@ -299,6 +299,33 @@ test('a steer restarts the reminder budget so the gate can speak again', async (
   assert.equal(agent.steered[1].source.attempt, 1, 'a fresh budget, not a bigger one')
 })
 
+test('plan mode silences the gate until it is left', async () => {
+  const world = createWorld({})
+  const session = world.createSession()
+  const agent = world.createAgent(session)
+  planWithOpenWork(session)
+
+  session.append('plan/mode', { active: true })
+  await world.emit('agent/turn-stopping', { agent, turn: 1, signal: liveSignal() })
+  assert.equal(agent.steered.length, 0, 'a plan for review is not an unfinished task')
+
+  session.append('plan/mode', { active: false })
+  await world.emit('agent/turn-stopping', { agent, turn: 2, signal: liveSignal() })
+  assert.equal(agent.steered.length, 1)
+  assert.equal(agent.steered[0].source.attempt, 1, 'the budget was never spent')
+})
+
+test('respectPlanMode can be turned off', async () => {
+  const world = createWorld({ respectPlanMode: false })
+  const session = world.createSession()
+  const agent = world.createAgent(session)
+  planWithOpenWork(session)
+  session.append('plan/mode', { active: true })
+
+  await world.emit('agent/turn-stopping', { agent, turn: 1, signal: liveSignal() })
+  assert.equal(agent.steered.length, 1)
+})
+
 test('the step budget is off by default', () => {
   const world = createWorld({})
   assert.equal(world.listenerCount('agent/pre-step'), 0)

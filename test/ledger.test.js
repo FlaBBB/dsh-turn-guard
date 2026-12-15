@@ -7,8 +7,18 @@ test('the plan survives turn boundaries', () => {
   const ledger = new TodoLedger()
   ledger.write([{ content: 'write the parser', status: 'in_progress' }])
   // `dsh-tool-todo` resets its projection on turn/start; the fold must not.
-  assert.equal(ledger.size, 1)
   assert.deepEqual(ledger.open().map(todo => todo.content), ['write the parser'])
+})
+
+test('plan mode folds from the log and ignores non-boolean noise', () => {
+  const ledger = new TodoLedger()
+  assert.equal(ledger.planModeActive, false, 'inactive until the log says otherwise')
+  ledger.notePlanMode(true)
+  assert.equal(ledger.planModeActive, true)
+  ledger.notePlanMode('yes')
+  assert.equal(ledger.planModeActive, true, 'a non-boolean leaves the state alone')
+  ledger.notePlanMode(false)
+  assert.equal(ledger.planModeActive, false)
 })
 
 test('a fold replaces the whole list and keeps completed rows', () => {
