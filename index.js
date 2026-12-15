@@ -14,13 +14,14 @@
  * reflection the event's own contract names — "a listener that objects steers
  * (`agent.steer(...)`) and the machine re-reads its inbox".
  *
- * The second gap is steering. `agent.steer()` / the Web composer's steer gesture
- * put a message into the running turn as bare prose. The loop is additive (it
- * never cancels the step), but *nothing records the message as work*, so the
- * model reads it as the current instruction and drops what it was doing. This
- * plugin appends every human steer to the existing plan, which turns "new
- * instruction replaces the turn" into "new instruction joins the ledger" — and
- * the gate above then holds the turn open until both are closed.
+ * Steering is deliberately *not* touched. `agent.steer()` already delivers the
+ * message into the running turn, and the loop re-reads its inbox between steps,
+ * so a steer never cancels work in flight. What it must not do is write the
+ * plan: oh-my-pi's todo state comes from the model's own tool result
+ * (`onTodoResultDetails`), and its only user-text-derived injection is a hidden
+ * `role: custom` nudge that asks the model to call the tool. A plan row the
+ * user never wrote and the model never agreed to is a lie in the ledger, so this
+ * plugin folds `todo/write` and nothing else.
  *
  * ## What it does not do
  *
@@ -44,9 +45,6 @@ export const name = 'turn-guard'
 /** The prompt registry this plugin contributes its contract section to. */
 export const inject = ['systemPrompt']
 
-/** Longest steer line copied into the plan. */
-const STEER_LABEL_MAX = 120
-
 /** Defaults, also used when the plugin is applied without loader validation. */
 export const DEFAULTS = Object.freeze({
   contract: true,
@@ -54,7 +52,6 @@ export const DEFAULTS = Object.freeze({
   remindersMax: 3,
   respectQuestions: true,
   respectJobs: true,
-  steerTodos: true,
   stepBudget: 0,
   stepWrapUpAt: 0,
 })
@@ -76,8 +73,6 @@ export const Config = z.object({
    * so a reminder now is noise on top of a wake that is already coming.
    */
   respectJobs: z.boolean().default(true),
-  /** Append a human steer to the existing plan instead of letting it replace the turn. */
-  steerTodos: z.boolean().default(true),
   /** Hard step limit per turn; `0` disables (the stock composition has no budget). */
   stepBudget: z.natural().default(0),
   /** Step that receives the wrap-up notice; `0` disables. Must stay below `stepBudget`. */
@@ -109,31 +104,6 @@ function hasPendingJob(ctx, session) {
 }
 
 /**
- * Join a message's text blocks.
- * @param message - any content-bearing message.
- * @returns the trimmed text content, or `''`.
- */
-function textOf(message) {
-  const blocks = Array.isArray(message?.content) ? message.content : []
-  return blocks
-    .filter(block => block?.type === 'text' && typeof block.text === 'string')
-    .map(block => block.text)
-    .join('\n')
-    .trim()
-}
-
-/**
- * One plan line for a steered message: its first non-empty line, bounded.
- * @param text - the message text.
- * @returns the plan line.
- */
-function steerLabel(text) {
-  const firstLine = text.split(/\r?\n/).find(line => line.trim() !== '') ?? text
-  const line = firstLine.replace(/\s+/g, ' ').trim()
-  return line.length > STEER_LABEL_MAX ? `${line.slice(0, STEER_LABEL_MAX - 1)}…` : line
-}
-
-/**
  * Describe a thrown value without assuming it is an Error.
  * @param error - the thrown value.
  * @returns a log-safe message.
@@ -143,8 +113,8 @@ function reason(error) {
 }
 
 /**
- * Install the contract section, the turn gate, the steer-to-plan fold, and the
- * optional step budget on this context.
+ * Install the contract section, the turn gate, and the optional step budget on
+ * this context.
  * @param ctx - registrant context carrying `systemPrompt` and the event registry.
  * @param config - deployment configuration; omitted fields fall back to {@link DEFAULTS}.
  */
@@ -253,32 +223,6 @@ export function apply(ctx, config = {}) {
         )
       } catch (error) {
         ctx.logger?.warn?.(`turn-guard: turn gate failed: ${reason(error)}`)
-      }
-    })
-  }
-
-  // ── Steering joins the plan instead of replacing the turn ──────────────────
-  if (settings.steerTodos) {
-    ctx.on('agent/inbox/inserted', ({ agent, message }) => {
-      try {
-        // Human text only: goal rounds, runtime context, tool-injected context
-        // and this plugin's own reminders all carry another source kind.
-        if (message?.source?.kind !== 'user') return
-        // The message that opens a turn is inserted while the agent is still
-        // idle (`send()` splices before `wakeDriver()`); anything arriving
-        // while it runs is steering.
-        if (agent?.status !== 'running') return
-        const plan = ledgers.get(agent.session)
-        // Never invent a plan: only extend work the model already planned.
-        if (plan === undefined || plan.size === 0) return
-        const label = steerLabel(textOf(message))
-        if (!plan.append(label)) return
-        // The whole-list event is the only write face the todo projection
-        // accepts; appending it is what the tool itself does.
-        agent.session.append('todo/write', { todos: plan.snapshot() })
-        ctx.logger?.debug?.(`turn-guard: steered message joined the plan: ${label}`)
-      } catch (error) {
-        ctx.logger?.warn?.(`turn-guard: could not fold a steered message into the plan: ${reason(error)}`)
       }
     })
   }

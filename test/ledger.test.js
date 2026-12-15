@@ -49,13 +49,15 @@ test('signature tracks content and status, not row count alone', () => {
   assert.notEqual(ledger.signature(), before)
 })
 
-test('a duplicate or empty task line does not grow the plan', () => {
+test('the ledger has no mutator beyond the tool snapshot', () => {
   const ledger = new TodoLedger()
   ledger.write([{ content: 'a', status: 'pending' }])
-  assert.equal(ledger.append('a'), false)
-  assert.equal(ledger.append('   '), false)
-  assert.equal(ledger.append('b'), true)
-  assert.equal(ledger.size, 2)
+  // The plan is the model's: a caller cannot add, remove, or edit a row.
+  assert.equal(typeof ledger.append, 'undefined')
+  assert.deepEqual(
+    ledger.snapshot().map(todo => todo.content),
+    ['a'],
+  )
 })
 
 test('assistant text is captured for the awaiting-answer check', () => {

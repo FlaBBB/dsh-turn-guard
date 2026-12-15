@@ -1,8 +1,10 @@
 # dsh-turn-guard
 
 Completion discipline for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): a delivery
-contract in the system prompt, a turn gate over the agent's own todo list, and steering that joins the plan
-instead of replacing it.
+contract in the system prompt and a turn gate over the agent's own todo list.
+
+The plan is the model's. This plugin reads `todo/write` and never writes it: a row the user never typed and the
+model never agreed to is a lie in the ledger, and every row here is a claim about work someone intends to do.
 
 Stock DSH lets a turn end the moment the model stops calling tools, so "the model stopped" and "the work is
 done" are the same event. A model that stops with half the request open is not contradicted by anything: not
@@ -18,10 +20,9 @@ bounded by a reminder cap, and say so in the agent's own voice.
 | 2 | The only veto point, `agent/turn-stopping`, is declared but **nothing in `dsh-base` listens to it**. | `dsh-agent/lib/types/runtime-types.d.ts`: *"a listener that objects steers (`agent.steer(...)`) and the machine re-reads its inbox"* |
 | 3 | `todo_write` stores a list; nothing reads it at the end of a turn. | `dsh-tool-todo/lib/index.js` registers a tool and a projection and nothing else |
 | 4 | The stock system prompt is one line of identity plus per-tool docs: no rule about when work is finished, what "verified" means, or that a phase is not a stop. | `dsh-system-prompt/lib/index.js` (`HARNESS_IDENTITY`) and `dsh-base/cordis.patch.yml` (`personaPrefix: ''`) |
-| 5 | A steered message enters the running turn as bare prose: the loop is additive, but nothing records the message as work, so the model reads it as the current instruction and drops what it was doing. | `Agent.steer()` → `send(input, 'next-step', true)`; the loop re-reads `inbox.nextStep` and runs another step |
-| 6 | `cancel()` discards both pending lists unless `keepInbox` is passed. | `dsh-agent-loop/lib/index.js` — `cancel()` clears the inbox first |
+| 5 | `cancel()` discards both pending lists unless `keepInbox` is passed. | `dsh-agent-loop/lib/index.js` — `cancel()` clears the inbox first |
 
-This plugin fixes 1–5. It does **not** touch 6: `agent/inbox/discarded` is emitted for an interrupt *and* for a
+This plugin fixes 1–4 and leaves the rest alone. It does **not** touch 5: `agent/inbox/discarded` is emitted for an interrupt *and* for a
 user dequeuing a message, so re-appending from that event would resurrect messages a person deliberately
 removed.
 
@@ -31,7 +32,6 @@ removed.
 |---|---|---|
 | Delivery contract | `ctx.systemPrompt.section({ order: 10150 })` | One prompt section after all tool guidance and before the deployment persona suffix: read before you edit, keep the plan true, verification is part of the task, done means end to end, no stubs or deferrals, report only observed results. |
 | Turn gate | `agent/turn-stopping` → `agent.steer(msg)` | An ending turn with open todo rows gets one reminder naming them, then the inbox is re-read and the turn continues. |
-| Steer → plan | `agent/inbox/inserted` + `session.append('todo/write')` | A human message that arrives while the agent runs is appended to the existing plan as a pending row, so the gate above holds the turn open for both tasks. |
 | Step budget (opt-in) | `agent/pre-step` | A wrap-up notice at the configured step, then `reject` at the hard limit. Off by default: stock DSH has no budget, and bounding work is not this plugin's job. |
 
 ```mermaid
@@ -114,12 +114,29 @@ And the contract is in the request:
 | `remindersMax` | `3` | Reminders per distinct plan state before the gate lets the turn end. |
 | `respectQuestions` | `true` | Stay silent when the assistant's last line is addressed to the user. |
 | `respectJobs` | `true` | Stay silent while a background job owned by the session runs: `dsh-tool-jobs` defaults to `completionDelivery: 'wakeup'`, so the settled job re-engages the agent by itself. |
-| `steerTodos` | `true` | Append a human steer to the existing plan. |
 | `stepBudget` | `0` | Hard step limit per turn; `0` disables. |
 | `stepWrapUpAt` | `0` | Step that receives the wrap-up notice; `0` disables. Must stay below `stepBudget`. |
 
 Failures are loud: a `stepWrapUpAt` at or above `stepBudget` throws at load instead of silently meaning
 something else.
+
+## Steering is not a todo writer
+
+`agent.steer()` already does the right thing at the transport level: the message is spliced into
+`inbox.next-step`, the running turn is not cancelled, and the loop re-reads the inbox between steps. The plan is
+a different matter, and oh-my-pi keeps it that way:
+
+| | oh-my-pi | this plugin |
+|---|---|---|
+| Where todo rows come from | the model's `todo` tool result (`onTodoResultDetails`) | `todo/write` session events only |
+| What a user message may inject | a hidden `role: custom` prelude that asks the model to call the tool (`createEagerTodoPrelude`, first turn only) | the delivery contract's rule to keep the plan true |
+| Does steering write the plan | no | no |
+
+An earlier revision appended each human steer to the plan as a raw pending row. It looked wrong because it was
+wrong: the text of a request is not a task the model agreed to, and the row survived until the model's next
+`todo_write` replaced the whole list. The gate never needed it — a steer arrives as a `user/message`, which is
+already the plugin's cue to hand out a fresh reminder budget, so the plan stays the model's and the gate can
+still speak after it.
 
 ## How the gate decides
 
@@ -143,7 +160,7 @@ something else.
 ## Limits, stated plainly
 
 - A persona registered with `complete: true` replaces every prompt section, including this one. The `minimal`
-  agent preset does that; the gate and the steer fold still run.
+  agent preset does that; the gate still runs.
 - A resumed session starts with an empty ledger (events are not replayed into the plugin), so the gate is
   inert until the agent writes a plan again. It is a heuristic nudge, not a logged invariant.
 - A question written in a language that is plain ASCII (Indonesian, for example) carries no marker the

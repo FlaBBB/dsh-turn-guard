@@ -223,90 +223,80 @@ test('an aborted turn is never steered', async () => {
   assert.equal(agent.steered.length, 0)
 })
 
-test('a steer joins the existing plan as a pending row', async () => {
+test('a steer never writes the plan', async () => {
   const world = createWorld({})
   const session = world.createSession()
   const agent = world.createAgent(session)
   planWithOpenWork(session)
+  const before = session.appended.length
 
+  // Running, human, and the plan already has rows: the exact shape that used to
+  // be folded in as a raw pending row. The plan belongs to the model's tool.
   await world.emit('agent/inbox/inserted', {
     agent,
-    message: { content: [{ type: 'text', text: 'also fix the page header numbering' }], source: { kind: 'user' } },
+    message: {
+      content: [{ type: 'text', text: 'also fix the page header numbering' }],
+      source: { kind: 'user' },
+    },
   })
 
-  const last = session.appended.at(-1)
-  assert.equal(last.type, 'todo/write')
-  assert.deepEqual(
-    last.data.todos.map(todo => todo.content),
-    ['wire the counter', 'regenerate the pdf', 'also fix the page header numbering'],
+  assert.equal(session.appended.length, before, 'no todo/write is emitted')
+  assert.equal(
+    session.appended.some(event => event.type === 'todo/write' && event !== session.appended[0]),
+    false,
   )
-  assert.equal(last.data.todos.at(-1).status, 'pending')
 })
 
-test('the message that opens a turn is not folded into the plan', async () => {
+test('no inbox insert writes the plan, whatever its source', async () => {
   const world = createWorld({})
   const session = world.createSession()
-  const agent = world.createAgent(session, { status: 'idle' })
+  const running = world.createAgent(session)
+  const idle = world.createAgent(session, { status: 'idle' })
   planWithOpenWork(session)
   const before = session.appended.length
 
-  await world.emit('agent/inbox/inserted', {
-    agent,
-    message: { content: [{ type: 'text', text: 'do the whole thing' }], source: { kind: 'user' } },
-  })
-
-  assert.equal(session.appended.length, before)
-})
-
-test('plugin context and goal rounds are not folded into the plan', async () => {
-  const world = createWorld({})
-  const session = world.createSession()
-  const agent = world.createAgent(session)
-  planWithOpenWork(session)
-  const before = session.appended.length
-
-  for (const source of [{ kind: 'goal', goalId: 'g', revision: 1, round: 1 }, { kind: 'runtime-context' }, { kind: 'turn-guard' }]) {
-    await world.emit('agent/inbox/inserted', {
-      agent,
-      message: { content: [{ type: 'text', text: 'injected' }], source },
-    })
+  const kinds = [
+    { kind: 'user' },
+    { kind: 'user', rpcId: 'r1' },
+    { kind: 'goal', goalId: 'g', revision: 1, round: 1 },
+    { kind: 'runtime-context' },
+    { kind: 'turn-guard' },
+  ]
+  for (const agent of [running, idle]) {
+    for (const source of kinds) {
+      await world.emit('agent/inbox/inserted', {
+        agent,
+        message: { content: [{ type: 'text', text: 'injected instruction' }], source },
+      })
+    }
   }
 
   assert.equal(session.appended.length, before)
 })
 
-test('steering without a plan leaves the session alone', async () => {
-  const world = createWorld({})
-  const session = world.createSession()
-  const agent = world.createAgent(session)
-  const before = session.appended.length
-
-  await world.emit('agent/inbox/inserted', {
-    agent,
-    message: { content: [{ type: 'text', text: 'new instruction' }], source: { kind: 'user' } },
-  })
-
-  assert.equal(session.appended.length, before)
-})
-
-test('a steered row is capped to one line of the message', async () => {
+test('a steer restarts the reminder budget so the gate can speak again', async () => {
   const world = createWorld({})
   const session = world.createSession()
   const agent = world.createAgent(session)
   planWithOpenWork(session)
 
-  await world.emit('agent/inbox/inserted', {
-    agent,
-    message: {
-      content: [{ type: 'text', text: `\n\n${'x'.repeat(300)}\nsecond line` }],
-      source: { kind: 'user' },
-    },
-  })
+  await world.emit('agent/turn-stopping', { agent, turn: 1, signal: liveSignal() })
+  assert.equal(agent.steered.length, 1)
 
-  const added = session.appended.at(-1).data.todos.at(-1).content
-  assert.equal(added.endsWith('…'), true)
-  assert.equal(added.includes('second line'), false)
-  assert.ok(added.length <= 120)
+  // Unchanged plan: the signature guard alone would stay silent.
+  await world.emit('agent/turn-stopping', { agent, turn: 2, signal: liveSignal() })
+  assert.equal(agent.steered.length, 1)
+
+  // The human's steer is admitted as a user message, which is the plugin's cue
+  // to hand out a fresh budget without touching the plan.
+  session.append('user/message', {
+    content: [{ type: 'text', text: 'also fix the page header numbering' }],
+    source: { kind: 'user' },
+  })
+  await world.emit('agent/turn-stopping', { agent, turn: 3, signal: liveSignal() })
+
+  assert.equal(agent.steered.length, 2)
+  assert.equal(agent.steered[1].source.attempt, 1, 'a fresh budget, not a bigger one')
 })
 
 test('the step budget is off by default', () => {

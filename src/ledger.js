@@ -93,16 +93,4 @@ export class TodoLedger {
     return this.#todos.map(todo => `${todo.status}:${todo.content}`).join('\n')
   }
 
-  /**
-   * Append one pending row.
-   * @param content - the task line.
-   * @returns whether the plan changed (a duplicate is a no-op).
-   */
-  append(content) {
-    const text = normalizeContent(content)
-    if (text === '') return false
-    if (this.#todos.some(todo => todo.content === text)) return false
-    this.#todos = [...this.#todos, { content: text, status: 'pending' }]
-    return true
-  }
 }

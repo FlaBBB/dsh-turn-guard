@@ -34,8 +34,6 @@ export interface GuardConfig {
   remindersMax?: number
   /** Stay silent when the assistant's last line is addressed to the user. Default `true`. */
   respectQuestions?: boolean
-  /** Append a human steer to the existing plan. Default `true`. */
-  steerTodos?: boolean
   /** Hard step limit per turn; `0` disables. Default `0`. */
   stepBudget?: number
   /** Step that receives the wrap-up notice; `0` disables. Default `0`. */
