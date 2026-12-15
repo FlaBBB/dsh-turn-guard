@@ -54,6 +54,20 @@ fi
 act ln -sfn "$ROOT" "$MODULES/$NAME"
 printf 'link   %s -> %s\n' "$MODULES/$NAME" "$ROOT"
 
+# Node resolves an import from the importing file's realpath, so this checkout
+# cannot see the profile's node_modules even once linked. Link the harness
+# packages its source imports beside it.
+for dep in $(grep -rhoE "from '@deepseek-ai/[a-z0-9-]+'" "$ROOT/index.js" "$ROOT/src" 2>/dev/null |
+  sed -E "s|from '@deepseek-ai/([a-z0-9-]+)'|\1|" | sort -u); do
+  if [ -d "$MODULES/@deepseek-ai/$dep" ]; then
+    act mkdir -p "$ROOT/node_modules/@deepseek-ai"
+    act ln -sfn "$MODULES/@deepseek-ai/$dep" "$ROOT/node_modules/@deepseek-ai/$dep"
+    printf 'deps   %s -> @deepseek-ai/%s\n' "$NAME" "$dep"
+  else
+    printf 'warn   %s imports @deepseek-ai/%s, absent from %s\n' "$NAME" "$dep" "$MODULES" >&2
+  fi
+done
+
 # The desktop application's patch-entry preflight refuses an inserted row whose
 # package is not a dependency of the profile — PATCH_LAYER_ENTRY_UNRESOLVED with
 # "declared": false. A node_modules symlink alone is not enough.
